@@ -6,10 +6,6 @@ import java.util.TreeMap;
 
 /**
  * Livro de ofertas de um único instrumento, com matching por prioridade preço-tempo.
- *
- * Fase 1: implemente do jeito mais simples e correto que conseguir.
- * Não se preocupe com performance ainda; nas fases 2-4 a gente mede e troca as peças.
- *
  * Convenções:
  *  - Preço em ticks (long, sempre > 0). Nada de double nem BigDecimal.
  *  - Quantidade em long, sempre > 0.
