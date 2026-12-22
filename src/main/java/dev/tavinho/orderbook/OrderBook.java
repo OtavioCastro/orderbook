@@ -44,8 +44,9 @@ public class OrderBook {
 
             if(ordersToCheck != null && taker.getPrice() >= bestValue) {
                 Order maker = ordersToCheck.getFirst();
-                taker.fill(quantity);
-                maker.fill(quantity);
+                long tradeQuantity = Math.min(taker.getRemainingQuantity(), maker.getRemainingQuantity());
+                taker.fill(tradeQuantity);
+                maker.fill(tradeQuantity);
 
                 if(maker.isFilled()){
                     ordersToCheck.removeFirst();
@@ -54,7 +55,7 @@ public class OrderBook {
                     }
                 }
 
-                trades.add(new Trade(maker.getOrderId(), taker.getOrderId(), taker.getPrice(), quantity));
+                trades.add(new Trade(maker.getOrderId(), taker.getOrderId(), maker.getPrice(), tradeQuantity));
             }
         }
 
