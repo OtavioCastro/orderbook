@@ -1,6 +1,7 @@
 package dev.tavinho.orderbook;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 
@@ -27,15 +28,51 @@ public class OrderBook {
      *                                  ou orderId já estiver ativo no livro
      */
     public List<Trade> submit(long orderId, Side side, long price, long quantity) {
+
         TreeMap<Long, ArrayDeque<Order>> orderToSubmit = levelsFor(side);
 
-        Order order = new Order(orderId, side, price, quantity);
+        List<Trade> trades = new ArrayList<>();
 
-        ArrayDeque<Order> orderArray = orderToSubmit.computeIfAbsent(price, k -> new ArrayDeque<>());
+        Order taker = new Order(orderId, side, price, quantity);
 
-        orderArray.addLast(order);
+        long bestValue = 0;
 
-        return List.of();
+        if(side == Side.BUY) {
+            bestValue = this.bestAsk();
+
+            ArrayDeque<Order> ordersToCheck = orderSell.get(bestValue); // Busca na estrutura oposta
+
+            if(ordersToCheck != null && taker.getPrice() >= bestValue) {
+                Order maker = ordersToCheck.getFirst();
+                taker.fill(quantity);
+                maker.fill(quantity);
+
+                if(maker.isFilled()){
+                    ordersToCheck.removeFirst();
+                    if(ordersToCheck.isEmpty()) {
+                        orderSell.remove(maker.getPrice());
+                    }
+                }
+
+                trades.add(new Trade(maker.getOrderId(), taker.getOrderId(), taker.getPrice(), quantity));
+            }
+        }
+
+        if(side == Side.SELL) {
+            bestValue = this.bestBid();
+            ArrayDeque<Order> ordersToCheck = orderBuy.get(bestValue); // Busca na estrutura oposta
+            if(ordersToCheck != null && taker.getPrice() <= bestValue) {
+                taker.fill(quantity);
+                trades.add(new Trade(taker.getOrderId(), orderSell.get(bestValue).getFirst().getOrderId(), taker.getPrice(), taker.getRemainingQuantity()));
+            }
+        }
+
+        if(!taker.isFilled()) {
+            ArrayDeque<Order> orderArray = orderToSubmit.computeIfAbsent(price, k -> new ArrayDeque<>());
+            orderArray.addLast(taker);
+        }
+
+        return trades;
     }
 
     /**
