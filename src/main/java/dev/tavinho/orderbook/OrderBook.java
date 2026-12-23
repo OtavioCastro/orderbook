@@ -1,8 +1,6 @@
 package dev.tavinho.orderbook;
 
-import java.util.ArrayDeque;
-import java.util.List;
-import java.util.TreeMap;
+import java.util.*;
 
 /**
  * Livro de ofertas de um único instrumento, com matching por prioridade preço-tempo.
@@ -16,8 +14,8 @@ public class OrderBook {
     /** Valor devolvido por bestBid()/bestAsk() quando o lado está vazio. */
     public static final long NO_PRICE = -1L;
 
-    private final TreeMap<Long, ArrayDeque<Order>> orderBuy = new TreeMap<>();
-    private final TreeMap<Long, ArrayDeque<Order>> orderSell = new TreeMap<>();
+    private final TreeMap<Long, ArrayDeque<Order>> orderSell = new TreeMap<>(); // ordem natural -> menor
+    private final TreeMap<Long, ArrayDeque<Order>> orderBuy = new TreeMap<>(Comparator.reverseOrder()); // ordem reversa, para o melhor preço de compra aparecer primeiro.
 
     /**
      * Envia uma ordem limitada.
@@ -27,15 +25,48 @@ public class OrderBook {
      *                                  ou orderId já estiver ativo no livro
      */
     public List<Trade> submit(long orderId, Side side, long price, long quantity) {
+
         TreeMap<Long, ArrayDeque<Order>> orderToSubmit = levelsFor(side);
+        TreeMap<Long, ArrayDeque<Order>> opposite = levelsFor(side.opposite());
 
-        Order order = new Order(orderId, side, price, quantity);
+        List<Trade> trades = new ArrayList<>();
 
-        ArrayDeque<Order> orderArray = orderToSubmit.computeIfAbsent(price, k -> new ArrayDeque<>());
+        Order taker = new Order(orderId, side, price, quantity);
 
-        orderArray.addLast(order);
+        long makerPrice = bestPrice(side.opposite());
 
-        return List.of();
+        ArrayDeque<Order> ordersToCheck = opposite.get(makerPrice); // Busca na estrutura oposta
+
+        while(
+                ordersToCheck != null
+                && crosses(taker.getPrice(), makerPrice, side)
+                && !taker.isFilled()
+        ) {
+
+            Order maker = ordersToCheck.getFirst();
+            long tradeQuantity = Math.min(taker.getRemainingQuantity(), maker.getRemainingQuantity());
+            taker.fill(tradeQuantity);
+            maker.fill(tradeQuantity);
+
+            if(maker.isFilled()){
+                ordersToCheck.removeFirst();
+                if(ordersToCheck.isEmpty()) {
+                    opposite.remove(maker.getPrice());
+                }
+            }
+
+            trades.add(new Trade(maker.getOrderId(), taker.getOrderId(), maker.getPrice(), tradeQuantity));
+
+            makerPrice = bestPrice(side.opposite());
+            ordersToCheck = opposite.get(makerPrice);
+        }
+
+        if(!taker.isFilled()) {
+            ArrayDeque<Order> orderArray = orderToSubmit.computeIfAbsent(price, k -> new ArrayDeque<>());
+            orderArray.addLast(taker);
+        }
+
+        return trades;
     }
 
     /**
@@ -49,14 +80,10 @@ public class OrderBook {
     }
 
     /** Maior preço de compra no livro, ou NO_PRICE. */
-    public long bestBid() {
-        return orderBuy.isEmpty() ? NO_PRICE : orderBuy.lastKey();
-    }
+    public long bestBid() { return bestPrice(Side.BUY); }
 
     /** Menor preço de venda no livro, ou NO_PRICE. */
-    public long bestAsk() {
-        return orderSell.isEmpty() ? NO_PRICE : orderSell.firstKey();
-    }
+    public long bestAsk() { return bestPrice(Side.SELL); }
 
     /** Soma das quantidades restantes em um nível de preço (0 se o nível não existe). */
     public long volumeAt(Side side, long price) {
@@ -79,5 +106,15 @@ public class OrderBook {
     private TreeMap<Long, ArrayDeque<Order>> levelsFor(Side side) {
         if (side == null) throw new IllegalArgumentException("O Side não pode ser nulo");
         return side == Side.BUY ? orderBuy : orderSell;
+    }
+
+    private long bestPrice(Side side) {
+        TreeMap<Long, ArrayDeque<Order>> levels = levelsFor(side);
+        return levels.isEmpty() ? NO_PRICE : levels.firstKey();
+    }
+
+    private boolean crosses(long takerPrice, long makerPrice, Side side) {
+        if (side == Side.BUY) return takerPrice >= makerPrice; // Se COMPRA, valor da ordem é maior ou igual ao melhor valor de VENDA
+        return takerPrice <= makerPrice; // Se VENDA, valor da ordem é menor ou igual ao melhor valor de COMPRA.
     }
 }
