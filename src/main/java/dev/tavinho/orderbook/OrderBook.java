@@ -42,7 +42,7 @@ public class OrderBook {
 
             ArrayDeque<Order> ordersToCheck = orderSell.get(bestValue); // Busca na estrutura oposta
 
-            if(ordersToCheck != null && taker.getPrice() >= bestValue) {
+            while(ordersToCheck != null && taker.getPrice() >= bestValue && !taker.isFilled()) {
                 Order maker = ordersToCheck.getFirst();
                 long tradeQuantity = Math.min(taker.getRemainingQuantity(), maker.getRemainingQuantity());
                 taker.fill(tradeQuantity);
@@ -56,15 +56,34 @@ public class OrderBook {
                 }
 
                 trades.add(new Trade(maker.getOrderId(), taker.getOrderId(), maker.getPrice(), tradeQuantity));
+
+                bestValue = this.bestAsk();
+                ordersToCheck = orderSell.get(bestValue);
             }
         }
 
         if(side == Side.SELL) {
             bestValue = this.bestBid();
             ArrayDeque<Order> ordersToCheck = orderBuy.get(bestValue); // Busca na estrutura oposta
-            if(ordersToCheck != null && taker.getPrice() <= bestValue) {
-                taker.fill(quantity);
-                trades.add(new Trade(taker.getOrderId(), orderSell.get(bestValue).getFirst().getOrderId(), taker.getPrice(), taker.getRemainingQuantity()));
+            while(ordersToCheck != null && taker.getPrice() <= bestValue && !taker.isFilled()) {
+
+                Order maker = ordersToCheck.getFirst();
+                long tradeQuantity = Math.min(taker.getRemainingQuantity(), maker.getRemainingQuantity());
+                taker.fill(tradeQuantity);
+                maker.fill(tradeQuantity);
+
+                if(maker.isFilled()){
+                    ordersToCheck.removeFirst();
+                    if(ordersToCheck.isEmpty()) {
+                        orderBuy.remove(maker.getPrice());
+                    }
+                }
+
+                trades.add(new Trade(maker.getOrderId(), taker.getOrderId(), maker.getPrice(), tradeQuantity));
+
+                bestValue = this.bestBid();
+                ordersToCheck = orderBuy.get(bestValue);
+
             }
         }
 
